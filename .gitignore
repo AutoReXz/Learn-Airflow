@@ -1,1 +1,6 @@
 /data/raw/
+/.env
+/.venv/
+/docs/images/jakarta-weather-local.svg
+__pycache__/
+.pytest_cache/

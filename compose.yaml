@@ -1,0 +1,56 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Jalankan python3 scripts/setup_env.py}
+      POSTGRES_DB: airflow
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./sql/init-postgres.sh:/docker-entrypoint-initdb.d/00-weather.sh:ro
+      - ./sql/weather_daily.sql:/opt/weather_daily.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U airflow -d airflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  airflow:
+    build: .
+    image: learn-airflow-jakarta:3.2.2
+    init: true
+    command: ["airflow", "standalone"]
+    stop_signal: SIGINT
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__PARALLELISM: "4"
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/weather-data/ui-passwords.json
+      AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?Jalankan python3 scripts/setup_env.py}
+      AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://127.0.0.1:8080/execution/
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${POSTGRES_PASSWORD:?Jalankan python3 scripts/setup_env.py}@postgres:5432/airflow
+      AIRFLOW__API__SECRET_KEY: ${AIRFLOW_API_SECRET:?Jalankan python3 scripts/setup_env.py}
+      AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?Jalankan python3 scripts/setup_env.py}
+      AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+      AIRFLOW_CONN_WEATHER_POSTGRES: &weather-url postgresql://airflow:${POSTGRES_PASSWORD:?Jalankan python3 scripts/setup_env.py}@postgres:5432/weather
+      WEATHER_DATABASE_URL: *weather-url
+      WEATHER_DATA_DIR: /opt/airflow/weather-data
+    volumes:
+      - weather-files:/opt/airflow/weather-data
+      - airflow-logs:/opt/airflow/logs
+    ports:
+      - "127.0.0.1:${AIRFLOW_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/api/v2/monitor/health', timeout=3).close(); urlopen('http://127.0.0.1:8974/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 8s
+      retries: 18
+
+volumes:
+  postgres-data:
+  airflow-logs:
+  weather-files:
